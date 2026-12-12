@@ -1,1 +1,0 @@
-import{i as e}from"./SettingsPanels-BpT7bEga.js";var t=e;export{t as component};
