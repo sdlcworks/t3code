@@ -35,6 +35,8 @@ export interface WorkbenchOptions {
   readonly onPairingError?: (error: Error) => void;
   readonly customize?: WorkbenchCustomization;
   readonly modelCatalogs?: ReadonlyArray<WorkbenchModelCatalog>;
+  /** Opens a preview page outside the workbench; returns false to leave it to the workbench. */
+  readonly openPreview?: (url: string) => boolean;
 }
 
 export interface WorkbenchProjectOptions {
@@ -136,6 +138,7 @@ export async function mountWorkbench(
     ...(options.onPairingError ? { onPairingError: options.onPairingError } : {}),
     ...(options.customize ? { customize: options.customize } : {}),
     ...(options.modelCatalogs ? { modelCatalogs: options.modelCatalogs } : {}),
+    ...(options.openPreview ? { openPreview: options.openPreview } : {}),
   });
   return {
     setTheme: session.setTheme,

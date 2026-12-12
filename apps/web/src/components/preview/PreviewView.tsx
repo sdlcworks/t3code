@@ -86,6 +86,7 @@ import { Badge } from "~/components/ui/badge";
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
 import { alternatePreviewRuntime, useRendersServerTabNatively } from "~/browser/previewRuntime";
 import { ServerBrowserSurface, type ServerBrowserHandle } from "~/browser/ServerBrowserSurface";
+import { openExternalPreview } from "~/embed/externalPreview";
 import { cn } from "~/lib/utils";
 import { useBrowserSurfaceStore } from "~/browser/browserSurfaceStore";
 import { usePreviewSession } from "./usePreviewSession";
@@ -445,7 +446,8 @@ export function PreviewView({
   };
 
   const handleOpenInBrowser = () => {
-    if (!localApi || !url) return;
+    if (!url || openExternalPreview(url)) return;
+    if (!localApi) return;
     void localApi.shell.openExternal(url).catch(() => undefined);
   };
 
