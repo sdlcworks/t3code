@@ -16,9 +16,12 @@ const CODE_PROMPT = /^.*(?:paste|enter)\b.*\bcode\b.*$/im;
 const FAILURE_LINE = /^.*(?:couldn't log in|login failed|sign-?in failed).*$/im;
 const VERIFYING_LINE = /signing in/i;
 const PARSE_FALLBACK_MS = 25_000;
+const CODE_WITHOUT_URL_GRACE_MS = 2_000;
 const FLOW_TIMEOUT_MS = 10 * 60_000;
 const CONFIG_WAIT_MS = 500;
 const CONFIG_WAIT_ATTEMPTS = 60;
+const PTY_COLS = 1000;
+const PTY_ROWS = 50;
 
 const ANSI_SEQUENCES = new RegExp(
   [
@@ -96,6 +99,7 @@ export function startClaudeAuthBridge(options: {
 
   const finish = async (view: WorkbenchProviderAuthView | null) => {
     if (finished) return;
+    clearTimers();
     if (view !== null) options.emit(view);
     finished = true;
     await cleanup();
@@ -112,17 +116,50 @@ export function startClaudeAuthBridge(options: {
       { reportFailure: false },
     );
 
-  let sawUrl = false;
-  let sawCode = false;
+  let emittedBrowser = false;
+  let emittedCode = false;
+  let codePrompt: string | null = null;
   let sawVerifying = false;
   let fellBack = false;
   let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  let codeGraceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimers = () => {
+    if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+    if (codeGraceTimer !== null) clearTimeout(codeGraceTimer);
+    fallbackTimer = null;
+    codeGraceTimer = null;
+  };
+
+  // Incomplete escape sequences survive stripping, so a URL still arriving would
+  // match too early and truncated; only a URL with output after it is complete.
+  const completeSignInUrl = (text: string): string | null => {
+    const match = SIGN_IN_URL.exec(text);
+    if (match === null) return null;
+    return match.index + match[0].length < text.length ? match[0] : null;
+  };
+
+  // The prompt line stays unterminated while it awaits input, so it counts as
+  // complete once its input cursor arrives or a later line follows it.
+  const completeCodePrompt = (text: string): string | null => {
+    const match = CODE_PROMPT.exec(text);
+    if (match === null) return null;
+    const prompt = match[0].trim();
+    if (prompt.endsWith(">")) return prompt;
+    return text.slice(match.index + match[0].length).includes("\n") ? prompt : null;
+  };
+
+  const emitCode = () => {
+    if (emittedCode || codePrompt === null) return;
+    emittedCode = true;
+    emit({ phase: "waiting", flowId, interaction: { type: "code", prompt: codePrompt } });
+  };
 
   const onOutput = (text: string) => {
     if (finished) return;
     const sentinel = EXIT_SENTINEL.exec(text);
     if (sentinel !== null) {
-      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      clearTimers();
       if (sentinel[1] === "0") {
         void finish({ phase: "succeeded", flowId });
       } else {
@@ -138,25 +175,28 @@ export function startClaudeAuthBridge(options: {
     if (options.mode === "logout" || fellBack) return;
     const echoEnd = text.indexOf("auth login");
     const afterCommand = echoEnd === -1 ? "" : text.slice(echoEnd + "auth login".length);
-    if (!sawUrl) {
-      const url = SIGN_IN_URL.exec(afterCommand)?.[0];
-      if (url !== undefined) {
-        sawUrl = true;
+    if (!emittedBrowser) {
+      const url = completeSignInUrl(afterCommand);
+      if (url !== null) {
+        emittedBrowser = true;
+        if (codeGraceTimer !== null) clearTimeout(codeGraceTimer);
         emit({
           phase: "waiting",
           flowId,
           interaction: { type: "browser", url, acceptsCallback: false, requiresConsent: false },
         });
+        emitCode();
       }
     }
-    if (sawUrl && !sawCode) {
-      const prompt = CODE_PROMPT.exec(afterCommand)?.[0]?.trim();
-      if (prompt !== undefined) {
-        sawCode = true;
-        emit({ phase: "waiting", flowId, interaction: { type: "code", prompt } });
+    if (codePrompt === null) {
+      const prompt = completeCodePrompt(afterCommand);
+      if (prompt !== null) {
+        codePrompt = prompt;
+        if (emittedBrowser) emitCode();
+        else codeGraceTimer = setTimeout(emitCode, CODE_WITHOUT_URL_GRACE_MS);
       }
     }
-    if (sawCode && !sawVerifying && VERIFYING_LINE.test(afterCommand)) {
+    if (emittedCode && !sawVerifying && VERIFYING_LINE.test(afterCommand)) {
       sawVerifying = true;
       emit({ phase: "verifying", flowId });
     }
@@ -186,8 +226,8 @@ export function startClaudeAuthBridge(options: {
           ...target,
           cwd: config.cwd,
           providerInstanceId: instanceId,
-          cols: 120,
-          rows: 40,
+          cols: PTY_COLS,
+          rows: PTY_ROWS,
         },
       },
       { reportFailure: false },
@@ -228,7 +268,8 @@ export function startClaudeAuthBridge(options: {
     }
     if (options.mode === "login" && !fellBack) {
       fallbackTimer = setTimeout(() => {
-        if (finished || sawUrl) return;
+        if (finished || emittedBrowser) return;
+        if (codeGraceTimer !== null) clearTimeout(codeGraceTimer);
         fellBack = true;
         emit({ phase: "waiting", flowId, interaction: { type: "terminal" } });
       }, PARSE_FALLBACK_MS);
@@ -260,7 +301,7 @@ export function startClaudeAuthBridge(options: {
     },
     cancel: async () => {
       if (finished) return;
-      if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+      clearTimers();
       await write("\u0003");
       await delay(300);
       await finish({ phase: "cancelled", flowId });

@@ -12,6 +12,7 @@ const SIGN_IN_URL = /https:\/\/\S+/;
 const CODE_PROMPT = /(?:paste|enter)\b.*\bcode\b/i;
 const FAILURE_LINE = /^.*(?:couldn't log in|login failed|sign-?in failed).*$/im;
 const URL_FALLBACK_MS = 30_000;
+const CODE_WITHOUT_URL_GRACE_MS = 2_000;
 const TRANSCRIPT_LIMIT = 16_384;
 
 const ANSI_SEQUENCES = new RegExp(
@@ -27,6 +28,24 @@ const ANSI_SEQUENCES = new RegExp(
 
 const plainText = (output: string): string =>
   output.replace(ANSI_SEQUENCES, "").replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+
+// Incomplete escape sequences survive stripping, so a URL still arriving would
+// match too early and truncated; only a URL with output after it is complete.
+const completeSignInUrl = (text: string): string | null => {
+  const match = SIGN_IN_URL.exec(text);
+  if (match === null) return null;
+  return match.index + match[0].length < text.length ? match[0] : null;
+};
+
+// The prompt line stays unterminated while it awaits input, so it counts as
+// complete once its input cursor arrives or a later line follows it.
+const completeCodePrompt = (text: string): string | null => {
+  const match = CODE_PROMPT.exec(text);
+  if (match === null) return null;
+  const prompt = match[0].trim();
+  if (prompt.endsWith(">")) return prompt;
+  return text.slice(match.index + match[0].length).includes("\n") ? prompt : null;
+};
 
 export const makeClaudeSubscriptionAuth = Effect.fn("makeClaudeSubscriptionAuth")(function* (
   options: {
@@ -49,8 +68,8 @@ export const makeClaudeSubscriptionAuth = Effect.fn("makeClaudeSubscriptionAuth"
         shell: options.binaryPath,
         args: [...args],
         cwd: options.cwd,
-        cols: 120,
-        rows: 40,
+        cols: 1000,
+        rows: 50,
         env: options.environment,
       })
       .pipe(
@@ -90,6 +109,7 @@ export const makeClaudeSubscriptionAuth = Effect.fn("makeClaudeSubscriptionAuth"
     let outputOffset = 0;
     let sawUrl = false;
     let sawCode = false;
+    let codePrompt: string | null = null;
     let fellBack = false;
     const updateTerminal = () =>
       context.setInteraction(
@@ -116,27 +136,10 @@ export const makeClaudeSubscriptionAuth = Effect.fn("makeClaudeSubscriptionAuth"
       fellBack = true;
       return updateTerminal();
     });
-    const handleChunk = Effect.fnUntraced(function* (data: string) {
-      outputOffset += data.length;
-      transcript = (transcript + data).slice(-TRANSCRIPT_LIMIT);
-      if (fellBack) return yield* updateTerminal();
-      const text = plainText(transcript);
-      if (!sawUrl) {
-        const url = SIGN_IN_URL.exec(text)?.[0];
-        if (url !== undefined) {
-          sawUrl = true;
-          yield* context.setInteraction({
-            type: "browser",
-            id: "browser",
-            url,
-            requiresConsent: false,
-            acceptsCallback: false,
-          });
-        }
-      }
-      if (sawUrl && !sawCode && CODE_PROMPT.test(text)) {
+    const setCodeInteraction = () =>
+      Effect.suspend(() => {
         sawCode = true;
-        yield* context.setInteraction(
+        return context.setInteraction(
           {
             type: "credentials",
             id: "code",
@@ -157,6 +160,37 @@ export const makeClaudeSubscriptionAuth = Effect.fn("makeClaudeSubscriptionAuth"
                 })
               : Effect.void,
         );
+      });
+    const handleChunk = Effect.fnUntraced(function* (data: string) {
+      outputOffset += data.length;
+      transcript = (transcript + data).slice(-TRANSCRIPT_LIMIT);
+      if (fellBack) return yield* updateTerminal();
+      const text = plainText(transcript);
+      if (!sawUrl) {
+        const url = completeSignInUrl(text);
+        if (url !== null) {
+          sawUrl = true;
+          yield* context.setInteraction({
+            type: "browser",
+            id: "browser",
+            url,
+            requiresConsent: false,
+            acceptsCallback: false,
+          });
+          if (codePrompt !== null && !sawCode) yield* setCodeInteraction();
+        }
+      }
+      if (codePrompt === null) {
+        const prompt = completeCodePrompt(text);
+        if (prompt !== null) {
+          codePrompt = prompt;
+          if (sawUrl && !sawCode) yield* setCodeInteraction();
+          else
+            yield* Effect.sleep(CODE_WITHOUT_URL_GRACE_MS).pipe(
+              Effect.andThen(Effect.suspend(() => (sawCode ? Effect.void : setCodeInteraction()))),
+              Effect.forkScoped,
+            );
+        }
       }
     });
     yield* Queue.take(output).pipe(
