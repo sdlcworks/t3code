@@ -16,6 +16,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
 import {
   canBridgeClaudeAuth,
+  recordAuthDiag,
   startClaudeAuthBridge,
   type ClaudeAuthBridgeFlow,
 } from "./claudeAuthBridge";
@@ -208,6 +209,20 @@ export function createEmbedProviders(session: EmbedSession): WorkbenchProviders 
         ? { ...view, interaction: { ...view.interaction, url: owner.lastBrowserUrl } }
         : view;
     const deliver = () => {
+      recordAuthDiag({
+        event: "delivered",
+        instanceId,
+        phase: delivered.phase,
+        subscribers: owner.subscribers.size,
+        ...(delivered.interaction === undefined
+          ? {}
+          : {
+              interaction: delivered.interaction.type,
+              ...("url" in delivered.interaction && delivered.interaction.url !== undefined
+                ? { url: delivered.interaction.url }
+                : {}),
+            }),
+      });
       for (const subscriber of owner.subscribers) subscriber(delivered);
     };
     if (view.phase === "succeeded") {

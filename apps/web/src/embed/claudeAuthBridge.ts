@@ -25,6 +25,16 @@ const PTY_ROWS = 50;
 const DIAG_KEY = "t3wb:auth-diag";
 const DIAG_LIMIT = 50;
 
+export const recordAuthDiag = (entry: Record<string, unknown>): void => {
+  try {
+    const raw = localStorage.getItem(DIAG_KEY);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    const entries = Array.isArray(parsed) ? parsed : [];
+    entries.push({ at: new Date().toISOString(), ...entry });
+    localStorage.setItem(DIAG_KEY, JSON.stringify(entries.slice(-DIAG_LIMIT)));
+  } catch {}
+};
+
 const ANSI_SEQUENCES = new RegExp(
   [
     "\u001b\\][^\u0007\u001b]*(?:\u0007|\u001b\\\\)",
@@ -155,20 +165,13 @@ export function startClaudeAuthBridge(options: {
   let signInUrl: string | null = null;
 
   const record = (event: string, extra?: Record<string, unknown>) => {
-    try {
-      const raw = localStorage.getItem(DIAG_KEY);
-      const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-      const entries = Array.isArray(parsed) ? parsed : [];
-      entries.push({
-        at: new Date().toISOString(),
-        flowId,
-        mode: options.mode,
-        event,
-        urlSeen: signInUrl !== null,
-        ...extra,
-      });
-      localStorage.setItem(DIAG_KEY, JSON.stringify(entries.slice(-DIAG_LIMIT)));
-    } catch {}
+    recordAuthDiag({
+      flowId,
+      mode: options.mode,
+      event,
+      urlSeen: signInUrl !== null,
+      ...extra,
+    });
   };
 
   const diagnose = (reason: string) => {
@@ -177,14 +180,17 @@ export function startClaudeAuthBridge(options: {
     );
   };
 
+  let emittedCodeWithUrl = false;
   const emitCode = () => {
-    if (emittedCode || codePrompt === null) return;
+    if (codePrompt === null) return;
+    if (emittedCode && (signInUrl === null || emittedCodeWithUrl)) return;
     emittedCode = true;
-    if (!emittedBrowser) {
+    emittedCodeWithUrl = signInUrl !== null;
+    if (signInUrl === null) {
       diagnose("shows the paste prompt before any complete sign-in URL");
       record("code-without-url", { prompt: codePrompt, tail: latestTranscript.slice(-600) });
     } else {
-      record("code", { prompt: codePrompt });
+      record("code", { prompt: codePrompt, url: signInUrl });
     }
     emit({
       phase: "waiting",
