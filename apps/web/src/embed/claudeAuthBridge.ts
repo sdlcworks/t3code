@@ -22,6 +22,8 @@ const CONFIG_WAIT_MS = 500;
 const CONFIG_WAIT_ATTEMPTS = 60;
 const PTY_COLS = 1000;
 const PTY_ROWS = 50;
+const DIAG_KEY = "t3wb:auth-diag";
+const DIAG_LIMIT = 50;
 
 const ANSI_SEQUENCES = new RegExp(
   [
@@ -150,6 +152,25 @@ export function startClaudeAuthBridge(options: {
   };
 
   let latestTranscript = "";
+  let signInUrl: string | null = null;
+
+  const record = (event: string, extra?: Record<string, unknown>) => {
+    try {
+      const raw = localStorage.getItem(DIAG_KEY);
+      const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+      const entries = Array.isArray(parsed) ? parsed : [];
+      entries.push({
+        at: new Date().toISOString(),
+        flowId,
+        mode: options.mode,
+        event,
+        urlSeen: signInUrl !== null,
+        ...extra,
+      });
+      localStorage.setItem(DIAG_KEY, JSON.stringify(entries.slice(-DIAG_LIMIT)));
+    } catch {}
+  };
+
   const diagnose = (reason: string) => {
     console.warn(
       `[t3wb] claude auth bridge ${reason}; parsed terminal tail: ${JSON.stringify(latestTranscript.slice(-600))}`,
@@ -159,8 +180,21 @@ export function startClaudeAuthBridge(options: {
   const emitCode = () => {
     if (emittedCode || codePrompt === null) return;
     emittedCode = true;
-    if (!emittedBrowser) diagnose("shows the paste prompt before any complete sign-in URL");
-    emit({ phase: "waiting", flowId, interaction: { type: "code", prompt: codePrompt } });
+    if (!emittedBrowser) {
+      diagnose("shows the paste prompt before any complete sign-in URL");
+      record("code-without-url", { prompt: codePrompt, tail: latestTranscript.slice(-600) });
+    } else {
+      record("code", { prompt: codePrompt });
+    }
+    emit({
+      phase: "waiting",
+      flowId,
+      interaction: {
+        type: "code",
+        prompt: codePrompt,
+        ...(signInUrl === null ? {} : { url: signInUrl }),
+      },
+    });
   };
 
   const onOutput = (text: string) => {
@@ -168,6 +202,7 @@ export function startClaudeAuthBridge(options: {
     const sentinel = EXIT_SENTINEL.exec(text);
     if (sentinel !== null) {
       clearTimers();
+      record("exit", { code: sentinel[1] });
       if (sentinel[1] === "0") {
         void finish({ phase: "succeeded", flowId });
       } else {
@@ -188,7 +223,9 @@ export function startClaudeAuthBridge(options: {
       const url = completeSignInUrl(afterCommand);
       if (url !== null) {
         emittedBrowser = true;
+        signInUrl = url;
         if (codeGraceTimer !== null) clearTimeout(codeGraceTimer);
+        record("url", { url, tail: latestTranscript.slice(-600) });
         emit({
           phase: "waiting",
           flowId,
@@ -207,11 +244,13 @@ export function startClaudeAuthBridge(options: {
     }
     if (emittedCode && !sawVerifying && VERIFYING_LINE.test(afterCommand)) {
       sawVerifying = true;
+      record("verifying");
       emit({ phase: "verifying", flowId });
     }
   };
 
   const run = async () => {
+    record("start");
     emit({ phase: "starting", flowId });
     const config = await waitForServerConfig(environmentId);
     const provider = config?.providers.find((candidate) => candidate.instanceId === instanceId);
@@ -288,6 +327,7 @@ export function startClaudeAuthBridge(options: {
         if (codeGraceTimer !== null) clearTimeout(codeGraceTimer);
         fellBack = true;
         diagnose("found no complete sign-in URL before the parse deadline");
+        record("fallback", { tail: latestTranscript.slice(-600) });
         emit({ phase: "waiting", flowId, interaction: { type: "terminal" } });
       }, PARSE_FALLBACK_MS);
     }
@@ -319,6 +359,7 @@ export function startClaudeAuthBridge(options: {
     cancel: async () => {
       if (finished) return;
       clearTimers();
+      record("cancelled");
       await write("\u0003");
       await delay(300);
       await finish({ phase: "cancelled", flowId });

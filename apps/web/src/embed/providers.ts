@@ -39,7 +39,7 @@ export type WorkbenchProviderAuthInteraction =
       readonly requiresConsent: boolean;
     }
   | { readonly type: "deviceCode"; readonly url: string; readonly code: string }
-  | { readonly type: "code"; readonly prompt: string }
+  | { readonly type: "code"; readonly prompt: string; readonly url?: string }
   | {
       readonly type: "credentials";
       readonly fields: ReadonlyArray<{
@@ -156,6 +156,7 @@ interface InstanceHub {
   bridge: ClaudeAuthBridgeFlow | null;
   detachServer: (() => void) | null;
   lastServerPhase: WorkbenchProviderAuthPhase | null;
+  lastBrowserUrl: string | null;
 }
 
 export function createEmbedProviders(session: EmbedSession): WorkbenchProviders {
@@ -164,7 +165,13 @@ export function createEmbedProviders(session: EmbedSession): WorkbenchProviders 
   const hub = (instanceId: string): InstanceHub => {
     let existing = hubs.get(instanceId);
     if (existing === undefined) {
-      existing = { subscribers: new Set(), bridge: null, detachServer: null, lastServerPhase: null };
+      existing = {
+        subscribers: new Set(),
+        bridge: null,
+        detachServer: null,
+        lastServerPhase: null,
+        lastBrowserUrl: null,
+      };
       hubs.set(instanceId, existing);
     }
     return existing;
@@ -186,9 +193,22 @@ export function createEmbedProviders(session: EmbedSession): WorkbenchProviders 
     );
   };
 
+  // The console renders one interaction at a time, so a code step must carry the
+  // sign-in link itself or the link vanishes the moment the paste box appears.
   const notify = (instanceId: string, view: WorkbenchProviderAuthView) => {
+    const owner = hub(instanceId);
+    if (view.interaction === undefined && view.phase !== "verifying") {
+      owner.lastBrowserUrl = null;
+    }
+    if (view.interaction?.type === "browser") owner.lastBrowserUrl = view.interaction.url;
+    const delivered =
+      view.interaction?.type === "code" &&
+      view.interaction.url === undefined &&
+      owner.lastBrowserUrl !== null
+        ? { ...view, interaction: { ...view.interaction, url: owner.lastBrowserUrl } }
+        : view;
     const deliver = () => {
-      for (const subscriber of hub(instanceId).subscribers) subscriber(view);
+      for (const subscriber of owner.subscribers) subscriber(delivered);
     };
     if (view.phase === "succeeded") {
       void refresh(instanceId)
