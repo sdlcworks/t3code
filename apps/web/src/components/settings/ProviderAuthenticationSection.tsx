@@ -15,6 +15,7 @@ import { CopyIcon } from "lucide-react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { isWebUrl } from "../../browser/webUrl";
+import { providerAuthUISuppressed } from "../../embed/providerAuthGate";
 import { ensureLocalApi } from "../../localApi";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -29,6 +30,33 @@ import { RedactedSensitiveText } from "./RedactedSensitiveText";
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
 export function ProviderAuthenticationSection({
+  environmentId,
+  environmentLabel,
+  instanceId,
+  provider,
+  readOnly,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly instanceId: ProviderInstanceId;
+  readonly provider: ServerProvider;
+  readonly readOnly: boolean;
+}) {
+  if (providerAuthUISuppressed()) {
+    return <SettingsRow title="Account" description="Managed by your workspace." />;
+  }
+  return (
+    <ProviderAuthenticationControls
+      environmentId={environmentId}
+      environmentLabel={environmentLabel}
+      instanceId={instanceId}
+      provider={provider}
+      readOnly={readOnly}
+    />
+  );
+}
+
+function ProviderAuthenticationControls({
   environmentId,
   environmentLabel,
   instanceId,

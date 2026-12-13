@@ -5,6 +5,7 @@ import {
 } from "./connection";
 import type { WorkbenchCustomization } from "./customize";
 import type { WorkbenchModelCatalog } from "./modelCatalog";
+import type { WorkbenchProviders } from "./providers";
 import { attachEmbedRoots } from "./documentRoot";
 
 export {
@@ -22,6 +23,14 @@ export type {
   WorkbenchCostTier,
   WorkbenchModelCatalog,
 } from "./modelCatalog";
+export type {
+  WorkbenchProviderAuthInteraction,
+  WorkbenchProviderAuthPhase,
+  WorkbenchProviderAuthResponse,
+  WorkbenchProviderAuthView,
+  WorkbenchProviders,
+  WorkbenchProviderSummary,
+} from "./providers";
 
 export type WorkbenchTheme = "light" | "dark";
 
@@ -37,6 +46,8 @@ export interface WorkbenchOptions {
   readonly modelCatalogs?: ReadonlyArray<WorkbenchModelCatalog>;
   /** Opens a preview page outside the workbench; returns false to leave it to the workbench. */
   readonly openPreview?: (url: string) => boolean;
+  /** The embedder renders its own provider sign-in; T3's auth sections show a managed note. */
+  readonly suppressProviderAuthUI?: boolean;
 }
 
 export interface WorkbenchProjectOptions {
@@ -54,6 +65,7 @@ export interface WorkbenchHandle {
     text: string,
     options?: WorkbenchProjectOptions & { readonly title?: string },
   ) => Promise<{ threadId: string }>;
+  readonly providers: WorkbenchProviders;
   readonly unmount: () => void;
 }
 
@@ -139,6 +151,9 @@ export async function mountWorkbench(
     ...(options.customize ? { customize: options.customize } : {}),
     ...(options.modelCatalogs ? { modelCatalogs: options.modelCatalogs } : {}),
     ...(options.openPreview ? { openPreview: options.openPreview } : {}),
+    ...(options.suppressProviderAuthUI === undefined
+      ? {}
+      : { suppressProviderAuthUI: options.suppressProviderAuthUI }),
   });
   return {
     setTheme: session.setTheme,
@@ -147,6 +162,7 @@ export async function mountWorkbench(
     session: session.session,
     setDraft: session.setDraft,
     dispatch: session.dispatch,
+    providers: session.providers,
     unmount: () => {
       session.unmount();
       root.remove();

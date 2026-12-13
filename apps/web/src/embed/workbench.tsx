@@ -17,6 +17,8 @@ import {
 } from "./customize";
 import { configureExternalPreview } from "./externalPreview";
 import { modelCatalogsAtom, type WorkbenchModelCatalog } from "./modelCatalog";
+import { setProviderAuthUISuppressed } from "./providerAuthGate";
+import { createEmbedProviders, type WorkbenchProviders } from "./providers";
 import { dispatchEmbedMessage, setEmbedDraft, startEmbedSession } from "./session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
@@ -33,6 +35,7 @@ export interface WorkbenchSession {
     text: string,
     options?: ProjectOptions & { readonly title?: string },
   ) => Promise<{ threadId: string }>;
+  readonly providers: WorkbenchProviders;
   readonly unmount: () => void;
 }
 
@@ -51,9 +54,11 @@ export async function renderWorkbench(
     readonly customize?: WorkbenchCustomization;
     readonly modelCatalogs?: ReadonlyArray<WorkbenchModelCatalog>;
     readonly openPreview?: (url: string) => boolean;
+    readonly suppressProviderAuthUI?: boolean;
   },
 ): Promise<WorkbenchSession> {
   setAppearanceMode(options.theme);
+  setProviderAuthUISuppressed(options.suppressProviderAuthUI === true);
   appAtomRegistry.set(modelCatalogsAtom, options.modelCatalogs ?? []);
   configureExternalPreview(options.openPreview);
   configureWorkbenchCustomization({ theme: options.theme, slots: options.customize?.slots ?? {} });
@@ -96,6 +101,7 @@ export async function renderWorkbench(
       setEmbedDraft(activeRouter, embedSession, text, projectOptions),
     dispatch: (text, dispatchOptions) =>
       dispatchEmbedMessage(activeRouter, embedSession, text, dispatchOptions),
+    providers: createEmbedProviders(embedSession),
     unmount: () => {
       embedSession.stop();
       configureWorkbenchCustomization({ slots: {} });

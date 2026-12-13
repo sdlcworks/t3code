@@ -41,6 +41,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { MOBILE_APP_URL } from "../../branding";
+import { providerAuthUISuppressed } from "../../embed/providerAuthGate";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
@@ -470,7 +471,8 @@ function AgentsSection({
     if (
       !isInstallableDriver(provider.driver) ||
       serverConfig === null ||
-      !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
+      !readEnvironmentScope(environmentId, AuthTerminalOperateScope) ||
+      (providerAuthUISuppressed() && provider.installed)
     )
       return;
     setTerminalSession({
@@ -578,6 +580,9 @@ function AgentsSection({
       );
     }
     if (needsInstallOrSignIn(provider)) {
+      if (providerAuthUISuppressed() && state === "signIn") {
+        return <span className="text-xs text-muted-foreground">Managed by your workspace</span>;
+      }
       return (
         <TerminalAction
           name={name}

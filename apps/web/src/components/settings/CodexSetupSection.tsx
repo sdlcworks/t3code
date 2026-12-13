@@ -27,6 +27,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { providerAuthUISuppressed } from "../../embed/providerAuthGate";
 import { ensureLocalApi } from "../../localApi";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { ManagedControl } from "../ManagedPolicy";
@@ -106,6 +107,15 @@ interface CodexSetupSectionProps {
 }
 
 export function CodexSetupSection(props: CodexSetupSectionProps) {
+  if (providerAuthUISuppressed()) {
+    return props.presentation === "onboarding" ? null : (
+      <SettingsRow title="ChatGPT account" description="Managed by your workspace." />
+    );
+  }
+  return <CodexSetupSectionControls {...props} />;
+}
+
+function CodexSetupSectionControls(props: CodexSetupSectionProps) {
   const [requested, setRequested] = useState(false);
   // A policy that owns Codex's launch settings also rules out ChatGPT's own runtime.
   const codexLocks = managedInstanceLocks(
