@@ -149,9 +149,17 @@ export function startClaudeAuthBridge(options: {
     return text.slice(match.index + match[0].length).includes("\n") ? prompt : null;
   };
 
+  let latestTranscript = "";
+  const diagnose = (reason: string) => {
+    console.warn(
+      `[t3wb] claude auth bridge ${reason}; parsed terminal tail: ${JSON.stringify(latestTranscript.slice(-600))}`,
+    );
+  };
+
   const emitCode = () => {
     if (emittedCode || codePrompt === null) return;
     emittedCode = true;
+    if (!emittedBrowser) diagnose("shows the paste prompt before any complete sign-in URL");
     emit({ phase: "waiting", flowId, interaction: { type: "code", prompt: codePrompt } });
   };
 
@@ -174,7 +182,8 @@ export function startClaudeAuthBridge(options: {
     }
     if (options.mode === "logout" || fellBack) return;
     const echoEnd = text.indexOf("auth login");
-    const afterCommand = echoEnd === -1 ? "" : text.slice(echoEnd + "auth login".length);
+    const afterCommand = echoEnd === -1 ? text : text.slice(echoEnd + "auth login".length);
+    latestTranscript = afterCommand;
     if (!emittedBrowser) {
       const url = completeSignInUrl(afterCommand);
       if (url !== null) {
@@ -217,6 +226,13 @@ export function startClaudeAuthBridge(options: {
     const platform = config.environment.platform.os;
     const login = resolveOnboardingProviderLoginCommand(provider, config.settings, platform);
     const command = options.mode === "login" ? login : login.replace(/auth login$/, "auth logout");
+    await runAtomCommand(
+      appAtomRegistry,
+      terminalEnvironment.close,
+      { environmentId, input: { threadId: BRIDGE_THREAD_ID, deleteHistory: true } },
+      { reportFailure: false },
+    );
+    if (finished) return;
     const openResult = await runAtomCommand(
       appAtomRegistry,
       terminalEnvironment.open,
@@ -271,6 +287,7 @@ export function startClaudeAuthBridge(options: {
         if (finished || emittedBrowser) return;
         if (codeGraceTimer !== null) clearTimeout(codeGraceTimer);
         fellBack = true;
+        diagnose("found no complete sign-in URL before the parse deadline");
         emit({ phase: "waiting", flowId, interaction: { type: "terminal" } });
       }, PARSE_FALLBACK_MS);
     }
