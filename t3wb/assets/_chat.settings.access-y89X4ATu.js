@@ -1,0 +1,1 @@
+import{i as e}from"./rolldown-runtime-COiEfhsA.js";import{n as t,t as n}from"./jsx-runtime-BQExFN_X.js";import{t as r}from"./ConnectionsSettings-5QO8Jqiz.js";var i=t(),a=e(n());function o(){let e=(0,i.c)(1),t;return e[0]===Symbol.for(`react.memo_cache_sentinel`)?(t=(0,a.jsx)(r,{view:`access`}),e[0]=t):t=e[0],t}export{o as component};

@@ -1,1 +1,0 @@
-import{o as e}from"./SettingsPanels-0tSNSXas.js";var t=e;export{t as component};
