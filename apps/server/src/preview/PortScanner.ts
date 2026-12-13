@@ -88,6 +88,24 @@ export interface AgentCommandStopWatcher {
 /** `0` turns off listener discovery; configured preview URLs are still probed. */
 const PORT_DISCOVERY_ENV = "T3CODE_PORT_DISCOVERY";
 
+/** `1` lists every listener of this machine user, not only ones owned by a terminal or agent. */
+const PORT_DISCOVERY_ALL_ENV = "T3CODE_PORT_DISCOVERY_ALL";
+
+/** Comma-separated ports left out of unowned-listener discovery. */
+const PORT_DISCOVERY_IGNORE_ENV = "T3CODE_PORT_DISCOVERY_IGNORE";
+
+const DEFAULT_IGNORED_PORTS: ReadonlySet<number> = new Set([6768, 6769]);
+
+const parseIgnoredPorts = (raw: string | undefined): ReadonlySet<number> => {
+  if (raw === undefined) return DEFAULT_IGNORED_PORTS;
+  const ports = new Set<number>();
+  for (const entry of raw.split(",")) {
+    const port = Number.parseInt(entry.trim(), 10);
+    if (Number.isInteger(port) && port > 0 && port < 65536) ports.add(port);
+  }
+  return ports;
+};
+
 const POLL_INTERVAL = Duration.seconds(3);
 const LSOF_TIMEOUT_MS = 5_000;
 const PROC_FD_WALK_LIMIT = 50_000;
@@ -507,7 +525,10 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const fileSystem = yield* FileSystem.FileSystem;
   const hostPlatform = yield* HostProcess.Platform;
-  const listenerDiscovery = (yield* HostProcess.Environment)[PORT_DISCOVERY_ENV] !== "0";
+  const environment = yield* HostProcess.Environment;
+  const listenerDiscovery = environment[PORT_DISCOVERY_ENV] !== "0";
+  const listUnownedListeners = environment[PORT_DISCOVERY_ALL_ENV] === "1";
+  const ignoredUnownedPorts = parseIgnoredPorts(environment[PORT_DISCOVERY_IGNORE_ENV]);
   const httpClient = (yield* HttpClient.HttpClient).pipe(HttpClient.withScope);
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
   const stateRef = yield* Ref.make<ScannerState>({
@@ -791,7 +812,14 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       if (probe.isWeb) configured.set(group.configuredKey, { ...group.server, url: group.url });
     }
     yield* Ref.set(webProbeCacheRef, nextCache);
-    return { discovered: servers.filter(isOwned), configured } satisfies WebProbeSnapshot;
+    const discovered = listUnownedListeners
+      ? servers.filter(
+          (server) =>
+            isOwned(server) ||
+            (!ignoredUnownedPorts.has(server.port) && server.pid !== process.pid),
+        )
+      : servers.filter(isOwned);
+    return { discovered, configured } satisfies WebProbeSnapshot;
   });
 
   // tasklist costs 200-300ms per PID; query visible servers with bounded concurrency and cache names.
@@ -868,7 +896,12 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       (runningAgents > 0 ||
         agentScanPending ||
         [...(yield* Ref.get(agentThreadsRef)).values()].some((threadId) => threadId !== null));
-    if (terminalOwners.size === 0 && configuredUrls.length === 0 && !agentsPossible) {
+    if (
+      !listUnownedListeners &&
+      terminalOwners.size === 0 &&
+      configuredUrls.length === 0 &&
+      !agentsPossible
+    ) {
       return { discovered: [], configured: new Map() } satisfies WebProbeSnapshot;
     }
     const resolveOwners = (pids: ReadonlyArray<number>) =>
