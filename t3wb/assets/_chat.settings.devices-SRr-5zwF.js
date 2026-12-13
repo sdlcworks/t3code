@@ -1,0 +1,1 @@
+import{n as e}from"./IntegrationsSettings-DVTOdDsb.js";var t=e;export{t as component};

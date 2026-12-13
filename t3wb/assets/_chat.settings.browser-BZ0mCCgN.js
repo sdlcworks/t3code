@@ -1,1 +1,0 @@
-import{t as e}from"./IntegrationsSettings-Dxb6Ge_a.js";var t=e;export{t as component};
