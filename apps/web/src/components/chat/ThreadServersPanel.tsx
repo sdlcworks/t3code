@@ -14,6 +14,8 @@ import { GlobeIcon, SquareIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-re
 import { type MouseEvent, useState } from "react";
 
 import { resolveDiscoveredServerUrl } from "../../browser/browserTargetResolver";
+import { embedPreviewAddressConfigured, requestEmbedPreviewPort } from "../../embed/previewAddress";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { readLocalApi } from "../../localApi";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { useThreadDiscoveredPorts } from "../../portDiscoveryState";
@@ -83,6 +85,11 @@ function ThreadServersList(props: ThreadServersPanelProps) {
       await readLocalApi()
         ?.shell.openExternal(url)
         .catch((error: unknown) => reportFailure("Unable to open in browser", error));
+      return;
+    }
+    if (embedPreviewAddressConfigured()) {
+      requestEmbedPreviewPort(server.port);
+      useRightPanelStore.getState().openBrowser(threadRef, null);
       return;
     }
     const result = await openDiscoveredPort({ threadRef, port: server, openPreview });

@@ -10,6 +10,7 @@ import type {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense } from "react";
+import { embedPreviewAddressConfigured } from "../../embed/previewAddress";
 import SideChatPane from "./SideChatPane";
 import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
 import type { ShortcutMatchContext } from "../../keybindings";
@@ -28,6 +29,7 @@ import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel"
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
 );
+const EmbedPreviewPane = lazy(() => import("../../embed/EmbedPreviewPane"));
 const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
@@ -84,6 +86,13 @@ export function RightPanelSurfaceContent(props: {
   if (surface === null) return null;
   switch (surface.kind) {
     case "preview":
+      if (embedPreviewAddressConfigured()) {
+        return (
+          <Suspense fallback={null}>
+            <EmbedPreviewPane environmentId={props.environmentId} />
+          </Suspense>
+        );
+      }
       return (
         <Suspense fallback={null}>
           <PreviewPanel

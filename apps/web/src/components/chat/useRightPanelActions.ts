@@ -21,6 +21,7 @@ import {
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { setActivePreviewTab } from "../../previewStateStore";
 import { isBrowserSettingsReadError } from "../../browser/openFileInPreview";
+import { embedPreviewAddressConfigured } from "../../embed/previewAddress";
 import { addBrowserSurface } from "../preview/addBrowserSurface";
 import { focusActivePanelTerminal, focusTerminal } from "../../lib/terminalFocus";
 import { subscribePreviewAction } from "../preview/previewActionBus";
@@ -108,6 +109,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const onToggleDiffStable = useStableCallback(onToggleDiff);
   const createBrowserSurface = (profileId?: string) => {
     if (!activeThreadRef || !canOperatePreview) return;
+    if (embedPreviewAddressConfigured()) {
+      useRightPanelStore.getState().openBrowser(activeThreadRef, null);
+      return;
+    }
     void addBrowserSurface({
       threadRef: activeThreadRef,
       openPreview,
