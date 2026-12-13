@@ -1,0 +1,1 @@
+import{pt as e}from"./workbench-CZyMgzib.js";var t=e;export{t as component};

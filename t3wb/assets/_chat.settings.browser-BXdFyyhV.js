@@ -1,0 +1,1 @@
+import{t as e}from"./IntegrationsSettings-C7mlRSIr.js";var t=e;export{t as component};
