@@ -1,0 +1,1 @@
+import{i as e}from"./rolldown-runtime-COiEfhsA.js";import{n as t,t as n}from"./jsx-runtime-BQExFN_X.js";import{s as r}from"./workbench-CaogO5W_.js";import{n as i}from"./ScheduledTasksSettings-CheJ4Nki.js";var a=t(),o=e(n());function s(){let e=(0,a.c)(2),t=r.useSearch(),n;return e[0]===t?n=e[1]:(n=(0,o.jsx)(i,{...t}),e[0]=t,e[1]=n),n}export{s as component};
