@@ -1,4 +1,4 @@
-import { ClaudeSettings, ProviderDriverKind } from "@t3tools/contracts";
+import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
@@ -63,6 +63,7 @@ import {
 } from "./ClaudeHome.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+import { makeClaudeSubscriptionAuth } from "./ClaudeSubscriptionAuth.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
@@ -151,6 +152,27 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       accentColor,
       continuationGroupKey,
     });
+
+    const auth = yield* makeClaudeSubscriptionAuth({
+      instanceId,
+      binaryPath: effectiveConfig.binaryPath,
+      cwd: stateDir,
+      environment: { ...processEnv, CLAUDE_CONFIG_DIR: configDir },
+      continuationKey: continuationGroupKey,
+    });
+    const announceAuthSetup = <P extends ServerProvider>(provider: P): P =>
+      auth === null
+        ? provider
+        : {
+            ...provider,
+            setup: {
+              canAuthenticate: true,
+              canInstall: provider.setup?.canInstall ?? false,
+              ...(provider.setup?.documentationUrl
+                ? { documentationUrl: provider.setup.documentationUrl }
+                : {}),
+            },
+          };
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
     // The SDK's user source is the host's home, not a custom one; same rule as the adapter.
@@ -295,6 +317,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               : Effect.void,
           ),
           Effect.map(stampIdentity),
+          Effect.map(announceAuthSetup),
         ),
       ),
       // Disabled, failed version checks and interruption never reach the probe.
@@ -314,6 +337,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         modelCatalog.pipe(
           Effect.flatMap((catalog) => makePendingClaudeProvider(settings.provider, catalog)),
           Effect.map(stampIdentity),
+          Effect.map(announceAuthSetup),
         ),
       checkProvider,
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
@@ -339,6 +363,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           }),
       ),
     );
+
+    if (auth !== null) {
+      yield* auth.subscribe("claude-subscription-snapshot").pipe(
+        Stream.filter((state) =>
+          ["idle", "succeeded", "failed", "cancelled"].includes(state.phase),
+        ),
+        Stream.runForEach(() =>
+          Cache.invalidateAll(capabilitiesProbeCache).pipe(
+            Effect.andThen(snapshot.refresh),
+            Effect.ignoreCause({ log: true }),
+          ),
+        ),
+        Effect.forkScoped,
+      );
+    }
 
     // Same rules as Codex: serialised on the config directory that holds the
     // login, one request id kept until Claude answers (a cooldown or rate
@@ -431,6 +470,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       orchestrationAdapter,
       textGeneration,
       consumeResetCredit,
+      ...(auth === null ? {} : { auth }),
     } satisfies ProviderInstance;
   }),
 };
