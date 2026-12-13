@@ -16,6 +16,7 @@ import {
   type WorkbenchCustomization,
 } from "./customize";
 import { configureExternalPreview } from "./externalPreview";
+import { configureEmbedPreviewAddress, type WorkbenchPreviewAddress } from "./previewAddress";
 import { modelCatalogsAtom, type WorkbenchModelCatalog } from "./modelCatalog";
 import { setProviderAuthUISuppressed } from "./providerAuthGate";
 import { createEmbedProviders, type WorkbenchProviders } from "./providers";
@@ -54,6 +55,7 @@ export async function renderWorkbench(
     readonly customize?: WorkbenchCustomization;
     readonly modelCatalogs?: ReadonlyArray<WorkbenchModelCatalog>;
     readonly openPreview?: (url: string) => boolean;
+    readonly previewAddress?: WorkbenchPreviewAddress;
     readonly suppressProviderAuthUI?: boolean;
   },
 ): Promise<WorkbenchSession> {
@@ -61,6 +63,7 @@ export async function renderWorkbench(
   setProviderAuthUISuppressed(options.suppressProviderAuthUI === true);
   appAtomRegistry.set(modelCatalogsAtom, options.modelCatalogs ?? []);
   configureExternalPreview(options.openPreview);
+  configureEmbedPreviewAddress(options.previewAddress);
   configureWorkbenchCustomization({ theme: options.theme, slots: options.customize?.slots ?? {} });
   if (document.getElementById("t3wb-hide-style") === null) {
     const style = document.createElement("style");

@@ -5,6 +5,7 @@ import {
 } from "./connection";
 import type { WorkbenchCustomization } from "./customize";
 import type { WorkbenchModelCatalog } from "./modelCatalog";
+import type { WorkbenchPreviewAddress } from "./previewAddress";
 import type { WorkbenchProviders } from "./providers";
 import { attachEmbedRoots } from "./documentRoot";
 
@@ -23,6 +24,7 @@ export type {
   WorkbenchCostTier,
   WorkbenchModelCatalog,
 } from "./modelCatalog";
+export type { WorkbenchPreviewAddress } from "./previewAddress";
 export type {
   WorkbenchProviderAuthInteraction,
   WorkbenchProviderAuthPhase,
@@ -46,6 +48,8 @@ export interface WorkbenchOptions {
   readonly modelCatalogs?: ReadonlyArray<WorkbenchModelCatalog>;
   /** Opens a preview page outside the workbench; returns false to leave it to the workbench. */
   readonly openPreview?: (url: string) => boolean;
+  /** Maps a local dev-server port to a public preview address; enables the in-chrome preview pane. */
+  readonly previewAddress?: WorkbenchPreviewAddress;
   /** The embedder renders its own provider sign-in; T3's auth sections show a managed note. */
   readonly suppressProviderAuthUI?: boolean;
 }
@@ -151,6 +155,7 @@ export async function mountWorkbench(
     ...(options.customize ? { customize: options.customize } : {}),
     ...(options.modelCatalogs ? { modelCatalogs: options.modelCatalogs } : {}),
     ...(options.openPreview ? { openPreview: options.openPreview } : {}),
+    ...(options.previewAddress ? { previewAddress: options.previewAddress } : {}),
     ...(options.suppressProviderAuthUI === undefined
       ? {}
       : { suppressProviderAuthUI: options.suppressProviderAuthUI }),
