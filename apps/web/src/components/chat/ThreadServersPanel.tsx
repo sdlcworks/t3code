@@ -88,7 +88,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
       return;
     }
     if (embedPreviewAddressConfigured()) {
-      requestEmbedPreviewPort(server.port);
+      requestEmbedPreviewPort({ port: server.port });
       useRightPanelStore.getState().openBrowser(threadRef, null);
       return;
     }

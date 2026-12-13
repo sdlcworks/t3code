@@ -66,15 +66,13 @@ export function EmbedPreviewPane(props: { readonly environmentId: EnvironmentId 
 
   useEffect(
     () =>
-      subscribeEmbedPreviewPortRequests((requested) => {
-        setPort((current) => {
-          if (current !== requested) {
-            setPath("/");
-            setPathDraft("/");
-            setForcedPort(null);
-          }
-          return requested;
-        });
+      subscribeEmbedPreviewPortRequests((request) => {
+        const nextPath = normalizePath(request.path ?? "/");
+        setPort(request.port);
+        setPath(nextPath);
+        setPathDraft(nextPath);
+        setForcedPort(request.force === true ? request.port : null);
+        setFrameNonce((nonce) => nonce + 1);
       }),
     [],
   );
@@ -304,7 +302,7 @@ export function EmbedPreviewPane(props: { readonly environmentId: EnvironmentId 
                       size="sm"
                     />
                   </InputGroup>
-                  <Button type="submit" size="xs" variant="outline">
+                  <Button type="submit" size="xs" variant="outline" aria-label="Watch port">
                     Watch
                   </Button>
                 </form>

@@ -153,6 +153,7 @@ import {
 } from "../markdownFileHostPath";
 import { isMarkdownFileLinkLabel } from "@t3tools/shared/markdownLinks";
 import { isElectron } from "../env";
+import { matchEmbedPreviewAddress, requestEmbedPreviewPort } from "../embed/previewAddress";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -1278,6 +1279,16 @@ const CHAT_MARKDOWN_COMPONENTS = {
               return;
             }
             if (event.defaultPrevented) return;
+            if (threadRef && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+              const embedRoute = matchEmbedPreviewAddress(href);
+              if (embedRoute !== null) {
+                event.preventDefault();
+                event.stopPropagation();
+                requestEmbedPreviewPort({ ...embedRoute, force: true });
+                useRightPanelStore.getState().openBrowser(threadRef, null);
+                return;
+              }
+            }
             if (
               resolveLinkTarget({
                 url: href,

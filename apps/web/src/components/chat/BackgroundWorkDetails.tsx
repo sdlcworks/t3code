@@ -4,8 +4,12 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useState } from "react";
 
+import { embedPreviewAddressConfigured, requestEmbedPreviewPort } from "../../embed/previewAddress";
+import { useDiscoveredPortsState } from "../../portDiscoveryState";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { InlineButton } from "../ui/button";
 import {
   Dialog,
@@ -27,6 +31,17 @@ export function BackgroundWorkDetails(props: {
 }) {
   const [open, setOpen] = useState(false);
   const streamsOutput = useCommandOutputStreaming(props.environmentId);
+  const embedPane = embedPreviewAddressConfigured();
+  const discoveredServers = useDiscoveredPortsState(
+    embedPane && open ? props.environmentId : null,
+  ).servers;
+  const openPortInPane = (port: number) => {
+    setOpen(false);
+    requestEmbedPreviewPort({ port });
+    useRightPanelStore
+      .getState()
+      .openBrowser(scopeThreadRef(props.environmentId, props.threadId), null);
+  };
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<InlineButton />}>Details</DialogTrigger>
@@ -54,6 +69,14 @@ export function BackgroundWorkDetails(props: {
               const itemId =
                 task.itemId ?? (item?.type === "command_execution" ? item.id : undefined);
               const childThreadId = task.kind === "subagent" ? task.childThreadId : undefined;
+              const taskThreadId = task.sourceThreadId ?? item?.threadId ?? props.threadId;
+              const taskServers = embedPane
+                ? discoveredServers.filter(
+                    (server) =>
+                      server.agent?.threadId === taskThreadId ||
+                      server.terminal?.threadId === taskThreadId,
+                  )
+                : [];
               return (
                 <section key={task.taskId} className="space-y-2 text-sm">
                   <div className="flex items-baseline justify-between gap-3">
@@ -74,6 +97,18 @@ export function BackgroundWorkDetails(props: {
                         threadId={task.sourceThreadId ?? item?.threadId ?? props.threadId}
                         itemId={itemId}
                       />
+                    </div>
+                  ) : null}
+                  {taskServers.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {taskServers.map((server) => (
+                        <InlineButton
+                          key={`${server.pid}:${server.port}`}
+                          onClick={() => openPortInPane(server.port)}
+                        >
+                          Open localhost:{server.port} in preview
+                        </InlineButton>
+                      ))}
                     </div>
                   ) : null}
                   {childThreadId ? (
