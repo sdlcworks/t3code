@@ -1,0 +1,1 @@
+import{o as e}from"./SettingsPanels-RBcd5ZTl.js";var t=e;export{t as component};
