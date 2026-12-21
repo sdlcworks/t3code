@@ -7,7 +7,10 @@ name: SDLC Linux CLI release
 #   - Same artifact naming and layout as upstream releases:
 #     t3-<version>-linux-x64.tar.gz, t3-<version>-linux-arm64.tar.gz, SHA256SUMS
 #     (sha256sum format, written from the exact uploaded bytes).
-#   - Built from the dispatched ref, not from upstream's "latest nightly" logic.
+#   - Builds the `source_ref` input (default sdlc/embed, the branch carrying the
+#     sdlc changes) with that source's own scripts, and tags that source
+#     commit; the dispatched branch contributes only this workflow. Upstream's
+#     "latest nightly" commit resolution is not carried.
 #   - No secrets: the relay client tracing config (Cloudflare state read) is
 #     stripped, and the public Clerk/relay values come from .env.example, as
 #     upstream's preview channel does. Linux archives are unsigned upstream too.
@@ -34,6 +37,11 @@ on:
         description: "Release version without the leading v, with a fork suffix (for example 0.1.10-sdlc.1). The release is tagged v<version>."
         required: true
         type: string
+      source_ref:
+        description: "Branch, tag or commit of this repository whose source is built and tagged. The build uses that source's own scripts; only this workflow comes from the dispatched branch."
+        required: false
+        default: sdlc/embed
+        type: string
       draft:
         description: "Leave the release as a draft (no git tag, assets not publicly downloadable). Unchecked publishes it as a prerelease."
         required: false
@@ -57,13 +65,15 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       ref: ${{ steps.meta.outputs.ref }}
+      source_ref: ${{ steps.meta.outputs.source_ref }}
     steps:
       - id: meta
         name: Resolve release version
         shell: bash
         env:
           RAW_VERSION: ${{ inputs.version }}
-          REF_SHA: ${{ github.sha }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="${RAW_VERSION#v}"
@@ -77,10 +87,19 @@ jobs:
             echo "::error::Version '$version' collides with upstream nightly/preview naming." >&2
             exit 1
           fi
+          # The release tag marks the built source commit, never the pipeline
+          # commit that only carries this workflow.
+          source_ref="${SOURCE_REF:-sdlc/embed}"
+          ref_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${source_ref}" --jq .sha)"
+          if [[ ! "$ref_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not resolve source ref '$source_ref'." >&2
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "ref=$REF_SHA" >> "$GITHUB_OUTPUT"
-          echo "Building v$version from $GITHUB_REF_NAME at $REF_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "ref=$ref_sha" >> "$GITHUB_OUTPUT"
+          echo "source_ref=$source_ref" >> "$GITHUB_OUTPUT"
+          echo "Building v$version from $source_ref at $ref_sha (pipeline $GITHUB_REF_NAME at $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
 
   # Mirrors release.yml build_bundle: server bundle + web client (and the
   # Electron main, which the CLI ignores) built once and shared.
@@ -275,6 +294,7 @@ jobs:
       VERSION: ${{ needs.preflight.outputs.version }}
       TAG: ${{ needs.preflight.outputs.tag }}
       REF_SHA: ${{ needs.preflight.outputs.ref }}
+      SOURCE_REF: ${{ needs.preflight.outputs.source_ref }}
       KEEP_DRAFT: ${{ inputs.draft }}
     steps:
       - name: Download CLI archives
@@ -303,7 +323,7 @@ jobs:
           cat > release-notes.md <<EOF
           Fork build of T3 Code for sdlcworks machine compositions (Linux CLI archives only).
 
-          Built from \`${GITHUB_REF_NAME}\` at \`${REF_SHA}\` by run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.
+          Source \`${SOURCE_REF}\` at \`${REF_SHA}\`; pipeline \`${GITHUB_REF_NAME}\` at \`${GITHUB_SHA}\`; run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.
           Unsigned; telemetry channel \`dev\`; no relay client tracing. Not an upstream release.
           EOF
 
