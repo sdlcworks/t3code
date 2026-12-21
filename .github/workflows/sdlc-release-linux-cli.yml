@@ -339,12 +339,27 @@ jobs:
             fi
             gh release upload "$TAG" "${files[@]}" --clobber
           else
+            # An existing tag must already name the built source commit; the
+            # release then attaches to it instead of creating a tag.
+            target_args=(--target "$REF_SHA")
+            if tag_sha="$(gh api "repos/${GH_REPO}/commits/refs/tags/${TAG}" --jq .sha 2>/dev/null)"; then
+              if [[ "$tag_sha" != "$REF_SHA" ]]; then
+                echo "::error::Tag $TAG exists at $tag_sha, not at the built source $REF_SHA." >&2
+                exit 1
+              fi
+              target_args=()
+            fi
             # Created as a draft so it is never visible without every asset.
-            gh release create "$TAG" "${files[@]}" \
+            if ! gh release create "$TAG" "${files[@]}" \
               --draft --prerelease --latest=false \
-              --target "$REF_SHA" \
+              ${target_args[@]+"${target_args[@]}"} \
               --title "T3 Code v${VERSION} (sdlcworks fork)" \
-              --notes-file release-notes.md
+              --notes-file release-notes.md; then
+              echo "::group::Release creation diagnostics"
+              gh api -i -X POST "repos/${GH_REPO}/releases" -f tag_name="$TAG" -F draft=true -F prerelease=true 2>&1 | grep -viE '^(set-cookie|x-github-request-id)' | head -40 || true
+              echo "::endgroup::"
+              exit 1
+            fi
           fi
           if [[ "$KEEP_DRAFT" != "true" ]]; then
             gh release edit "$TAG" --draft=false --prerelease --latest=false
