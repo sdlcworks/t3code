@@ -355,6 +355,10 @@ jobs:
               ${target_args[@]+"${target_args[@]}"} \
               --title "T3 Code v${VERSION} (sdlcworks fork)" \
               --notes-file release-notes.md; then
+              # Observed on this fork: GITHUB_TOKEN may not create a tag on a
+              # commit whose workflows differ from the default branch. Push the
+              # tag to the source commit with a user token, then re-dispatch.
+              echo "::error::Release creation refused. If $TAG does not exist yet, push it to $REF_SHA (git push origin <sha>:refs/tags/$TAG) and re-run." >&2
               echo "::group::Release creation diagnostics"
               gh api -i -X POST "repos/${GH_REPO}/releases" -f tag_name="$TAG" -F draft=true -F prerelease=true 2>&1 | grep -viE '^(set-cookie|x-github-request-id)' | head -40 || true
               echo "::endgroup::"
