@@ -19,6 +19,15 @@ name: SDLC Linux CLI release
 # pingdotgg/t3code and never run here.
 
 on:
+  # GitHub only dispatches workflows it has registered, and it registers a
+  # workflow outside the default branch only when an event runs it. This push
+  # trigger exists solely for that registration: every job below is gated on
+  # workflow_dispatch, so a push run skips everything and builds nothing.
+  push:
+    branches:
+      - sdlc/release-pipeline
+    paths:
+      - .github/workflows/sdlc-release-linux-cli.yml
   workflow_dispatch:
     inputs:
       version:
@@ -41,6 +50,7 @@ permissions:
 jobs:
   preflight:
     name: Preflight
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
